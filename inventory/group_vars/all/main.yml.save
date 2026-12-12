@@ -1,0 +1,8 @@
+[200~---
+gitlab_domain: "gitlab.lab.local"
+gitlab_ip: "192.168.56.11"
+runner1_ip: "192.168.56.12"
+runner2_ip: "192.168.56.13"
+zabbix_ip: "192.168.56.14"
+ops_user: "opsadmin"
+monitor_log_file: "/var/log/gitlab-monito

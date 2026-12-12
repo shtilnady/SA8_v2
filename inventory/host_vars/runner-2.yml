@@ -1,0 +1,6 @@
+---
+runner_name: "runner-2"
+runner_description: "Test Runner (runner-2)"
+runner_tags: "linux,test"
+runner_concurrent: 1
+runner_executor: "shell"

@@ -1,0 +1,8 @@
+---
+runner_name: "default-runner"
+runner_description: "Default GitLab Runner"
+runner_tags: "linux"
+runner_concurrent: 1
+runner_executor: "shell"
+gitlab_domain: "gitlab.lab.local"
+gitlab_runner_register: true

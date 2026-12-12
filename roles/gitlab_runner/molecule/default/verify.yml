@@ -1,0 +1,36 @@
+---
+- name: Verify gitlab_runner role
+  hosts: all
+  become: true
+  tasks:
+    - name: Check gitlab-runner binary version
+      ansible.builtin.command: gitlab-runner --version
+      register: runner_ver
+      changed_when: false
+
+    - name: Check runner-meta.conf rendered from template
+      ansible.builtin.slurp:
+        src: /etc/gitlab-runner/runner-meta.conf
+      register: meta_conf
+
+    - name: Assert runner-meta.conf contains expected tags and concurrent limit
+      ansible.builtin.assert:
+        that:
+          - "'runner_tags=linux,molecule' in (meta_conf.content | b64decode)"
+          - "'runner_concurrent=3' in (meta_conf.content | b64decode)"
+
+    - name: Check config.toml contains concurrent = 3
+      ansible.builtin.slurp:
+        src: /etc/gitlab-runner/config.toml
+      register: toml_conf
+
+    - name: Assert config.toml concurrent setting
+      ansible.builtin.assert:
+        that:
+          - "'concurrent = 3' in (toml_conf.content | b64decode)"
+
+    - name: Verify gitlab-runner systemd service is active
+      ansible.builtin.command: systemctl is-active gitlab-runner
+      register: svc_state
+      changed_when: false
+      failed_when: svc_state.stdout | trim != "active"

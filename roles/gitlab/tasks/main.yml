@@ -1,0 +1,98 @@
+---
+- name: Create 2G swap file for GitLab stability
+  ansible.builtin.command: fallocate -l 2G /swapfile
+  args:
+    creates: /swapfile
+
+- name: Set permissions on swap file
+  ansible.builtin.file:
+    path: /swapfile
+    mode: "0600"
+
+- name: Check if swap is already active
+  ansible.builtin.command: swapon --show
+  register: swap_status
+  changed_when: false
+
+- name: Format and enable swap file
+  ansible.builtin.shell: mkswap /swapfile && swapon /swapfile
+  when: "'/swapfile' not in swap_status.stdout"
+  changed_when: true
+
+- name: Add GitLab CE repository
+  ansible.builtin.shell: curl -fsSL https://packages.gitlab.com/install/repositories/gitlab/gitlab-ce/script.deb.sh | bash
+  args:
+    creates: /etc/apt/sources.list.d/gitlab_gitlab-ce.list
+
+- name: Install GitLab CE Omnibus package
+  ansible.builtin.apt:
+    name: gitlab-ce
+    state: present
+    update_cache: true
+  environment:
+    EXTERNAL_URL: "http://{{ gitlab_domain }}"
+    GITLAB_ROOT_PASSWORD: "{{ vault_gitlab_root_password }}"
+  no_log: true
+
+- name: Create directory for GitLab TLS certificates
+  ansible.builtin.file:
+    path: /etc/gitlab/ssl
+    state: directory
+    mode: "0700"
+
+- name: Generate self-signed TLS certificate with SAN for GitLab
+  ansible.builtin.command: >
+    openssl req -x509 -nodes -days 365 -newkey rsa:2048
+    -keyout /etc/gitlab/ssl/{{ gitlab_domain }}.key
+    -out /etc/gitlab/ssl/{{ gitlab_domain }}.crt
+    -subj "/CN={{ gitlab_domain }}"
+    -addext "subjectAltName=DNS:{{ gitlab_domain }},IP:{{ gitlab_ip }}"
+  args:
+    creates: "/etc/gitlab/ssl/{{ gitlab_domain }}.crt"
+
+- name: Restrict permissions on GitLab TLS private key
+  ansible.builtin.file:
+    path: "/etc/gitlab/ssl/{{ gitlab_domain }}.key"
+    mode: "0600"
+
+- name: Render GitLab configuration from Jinja2 template
+  ansible.builtin.template:
+    src: gitlab.rb.j2
+    dest: /etc/gitlab/gitlab.rb
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Reconfigure GitLab
+
+- name: Apply pending GitLab reconfigure handler
+  ansible.builtin.meta: flush_handlers
+
+- name: Fetch GitLab TLS certificate to control node
+  ansible.builtin.fetch:
+    src: "/etc/gitlab/ssl/{{ gitlab_domain }}.crt"
+    dest: "/tmp/{{ gitlab_domain }}.crt"
+    flat: true
+
+- name: Copy runner token helper script to GitLab
+  ansible.builtin.copy:
+    src: create_runners.rb
+    dest: /tmp/create_runners.rb
+    mode: "0644"
+
+- name: Create or retrieve runner authentication tokens in GitLab
+  ansible.builtin.command: gitlab-rails runner /tmp/create_runners.rb
+  register: gitlab_tokens_cmd
+  changed_when: false
+  no_log: true
+
+- name: Parse runner authentication tokens into dictionary
+  ansible.builtin.set_fact:
+    gitlab_runner_tokens: >-
+      {{
+        dict(
+          gitlab_tokens_cmd.stdout_lines
+          | select('match', '^runner-[0-9]+=')
+          | map('split', '=', 1)
+        )
+      }}
+  no_log: true

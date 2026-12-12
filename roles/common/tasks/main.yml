@@ -1,0 +1,73 @@
+---
+- name: Install base packages
+  ansible.builtin.apt:
+    name:
+      - curl
+      - ca-certificates
+      - ufw
+      - acl
+      - openssl
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Configure /etc/hosts for lab nodes
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} ANSIBLE LAB8 HOSTS"
+    block: |
+      {{ gitlab_ip }} {{ gitlab_domain }} gitlab
+      {{ runner1_ip }} runner-1
+      {{ runner2_ip }} runner-2
+      {{ zabbix_ip }} zabbix.lab.local zabbix
+
+- name: Create operations system user
+  ansible.builtin.user:
+    name: "{{ ops_user }}"
+    shell: /bin/bash
+    groups: sudo
+    append: true
+    state: present
+
+- name: Ensure monitored log file exists
+  ansible.builtin.file:
+    path: "{{ monitor_log_file }}"
+    state: touch
+    mode: "0644"
+    modification_time: preserve
+    access_time: preserve
+
+- name: Allow SSH and Zabbix Agent in UFW
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop:
+    - "22"
+    - "10050"
+
+- name: Allow HTTP and HTTPS on GitLab server
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop:
+    - "80"
+    - "443"
+  when: "'gitlab_servers' in group_names"
+
+- name: Allow Zabbix Web, Server and Mailpit on Zabbix host
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop:
+    - "80"
+    - "10051"
+    - "8025"
+  when: "'monitoring_servers' in group_names"
+
+- name: Enable UFW firewall
+  community.general.ufw:
+    state: enabled
+    policy: deny

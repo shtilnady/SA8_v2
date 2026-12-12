@@ -1,0 +1,104 @@
+---
+- name: Download Zabbix 7.0 LTS repository package
+  ansible.builtin.get_url:
+    url: "https://repo.zabbix.com/zabbix/7.0/ubuntu/pool/main/z/zabbix-release/zabbix-release_latest_7.0+ubuntu22.04_all.deb"
+    dest: /tmp/zabbix-release.deb
+    mode: "0644"
+
+- name: Install Zabbix repository package
+  ansible.builtin.apt:
+    deb: /tmp/zabbix-release.deb
+
+- name: Install PostgreSQL and Zabbix Server packages
+  ansible.builtin.apt:
+    name:
+      - postgresql
+      - zabbix-server-pgsql
+      - zabbix-frontend-php
+      - php8.1-pgsql
+      - zabbix-apache-conf
+      - zabbix-sql-scripts
+      - zabbix-agent2
+    state: present
+    update_cache: true
+
+- name: Ensure PostgreSQL service is running
+  ansible.builtin.systemd_service:
+    name: postgresql
+    state: started
+    enabled: true
+
+- name: Check if zabbix PostgreSQL user exists
+  ansible.builtin.command: sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='zabbix'"
+  register: zabbix_db_user_check
+  changed_when: false
+
+- name: Create zabbix PostgreSQL user
+  ansible.builtin.command: >
+    sudo -u postgres psql -c "CREATE USER zabbix WITH PASSWORD '{{ vault_zabbix_db_password }}';"
+  when: zabbix_db_user_check.stdout | trim != "1"
+  no_log: true
+  changed_when: true
+
+- name: Check if zabbix database exists
+  ansible.builtin.command: sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='zabbix'"
+  register: zabbix_db_check
+  changed_when: false
+
+- name: Create zabbix database
+  ansible.builtin.command: sudo -u postgres createdb -O zabbix zabbix
+  when: zabbix_db_check.stdout | trim != "1"
+  changed_when: true
+
+- name: Check if Zabbix schema is already imported
+  ansible.builtin.command: sudo -u postgres psql -d zabbix -tAc "SELECT to_regclass('public.users')"
+  register: zabbix_schema_check
+  changed_when: false
+
+- name: Import initial Zabbix PostgreSQL schema
+  ansible.builtin.shell: >
+    zcat /usr/share/zabbix-sql-scripts/postgresql/server.sql.gz |
+    sudo -u zabbix psql zabbix
+  when: zabbix_schema_check.stdout | trim != "users"
+  changed_when: true
+
+- name: Configure DBPassword in zabbix_server.conf
+  ansible.builtin.lineinfile:
+    path: /etc/zabbix/zabbix_server.conf
+    regexp: "^#?DBPassword="
+    line: "DBPassword={{ vault_zabbix_db_password }}"
+  no_log: true
+  notify: Restart zabbix-server
+
+- name: Configure Zabbix Web frontend from template
+  ansible.builtin.template:
+    src: zabbix.conf.php.j2
+    dest: /etc/zabbix/web/zabbix.conf.php
+    owner: www-data
+    group: www-data
+    mode: "0640"
+  no_log: true
+  notify: Restart apache2
+
+- name: Install Mailpit binary for alert delivery testing
+  ansible.builtin.shell: curl -sL https://raw.githubusercontent.com/axllent/mailpit/develop/install.sh | bash
+  args:
+    creates: /usr/local/bin/mailpit
+
+- name: Deploy Mailpit systemd unit
+  ansible.builtin.template:
+    src: mailpit.service.j2
+    dest: /etc/systemd/system/mailpit.service
+    mode: "0644"
+
+- name: Ensure Zabbix Server, Apache2, Agent2 and Mailpit are running
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  loop:
+    - zabbix-server
+    - apache2
+    - zabbix-agent2
+    - mailpit

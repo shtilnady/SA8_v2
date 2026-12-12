@@ -1,0 +1,30 @@
+---
+- name: Apply common baseline to all managed nodes
+  hosts: all
+  become: true
+  roles:
+    - common
+
+- name: Deploy GitLab CE Omnibus with TLS
+  hosts: gitlab_servers
+  become: true
+  roles:
+    - gitlab
+
+- name: Deploy and register GitLab Runners
+  hosts: gitlab_runners
+  become: true
+  roles:
+    - gitlab_runner
+
+- name: Deploy Zabbix Server and Mailpit
+  hosts: monitoring_servers
+  become: true
+  roles:
+    - zabbix_server
+
+- name: Deploy Zabbix Agent 2 on monitored nodes
+  hosts: gitlab_servers:gitlab_runners
+  become: true
+  roles:
+    - zabbix_agent

@@ -1,0 +1,77 @@
+---
+- name: Install prerequisites for GitLab Runner repository
+  ansible.builtin.apt:
+    name:
+      - curl
+      - ca-certificates
+      - gnupg
+    state: present
+    update_cache: true
+
+- name: Add GitLab Runner APT repository
+  ansible.builtin.shell: curl -fsSL https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh | bash
+  args:
+    creates: /etc/apt/sources.list.d/runner_gitlab-runner.list
+
+- name: Install gitlab-runner package
+  ansible.builtin.apt:
+    name: gitlab-runner
+    state: present
+    update_cache: true
+
+- name: Copy GitLab TLS certificate to trusted store
+  ansible.builtin.copy:
+    src: "/tmp/{{ gitlab_domain }}.crt"
+    dest: "/usr/local/share/ca-certificates/{{ gitlab_domain }}.crt"
+    mode: "0644"
+  when: gitlab_runner_register | bool
+  register: gitlab_cert_copy
+
+- name: Update CA certificates
+  ansible.builtin.command: update-ca-certificates
+  when: gitlab_runner_register | bool and gitlab_cert_copy.changed
+  changed_when: true
+
+- name: Render runner metadata configuration from Jinja2 template
+  ansible.builtin.template:
+    src: runner-meta.conf.j2
+    dest: /etc/gitlab-runner/runner-meta.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Check if runner is already registered
+  ansible.builtin.command: grep -q 'name = "{{ runner_name }}"' /etc/gitlab-runner/config.toml
+  register: runner_registered
+  failed_when: false
+  changed_when: false
+  when: gitlab_runner_register | bool
+
+- name: Register GitLab Runner non-interactively without duplication
+  ansible.builtin.command: >
+    gitlab-runner register
+    --non-interactive
+    --url "https://{{ gitlab_domain }}/"
+    --token "{{ hostvars['gitlab']['gitlab_runner_tokens'][runner_name] }}"
+    --executor "{{ runner_executor }}"
+    --name "{{ runner_name }}"
+    --tls-ca-file "/usr/local/share/ca-certificates/{{ gitlab_domain }}.crt"
+  when: gitlab_runner_register | bool and runner_registered.rc != 0
+  no_log: true
+  changed_when: true
+  notify: Restart gitlab-runner
+
+- name: Configure concurrent jobs limit in config.toml
+  ansible.builtin.lineinfile:
+    path: /etc/gitlab-runner/config.toml
+    regexp: "^concurrent ="
+    line: "concurrent = {{ runner_concurrent }}"
+    create: true
+    mode: "0600"
+  notify: Restart gitlab-runner
+
+- name: Ensure gitlab-runner service is running and enabled
+  ansible.builtin.systemd_service:
+    name: gitlab-runner
+    state: started
+    enabled: true

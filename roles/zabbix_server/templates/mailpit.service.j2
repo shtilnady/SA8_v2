@@ -1,0 +1,10 @@
+[Unit]
+Description=Mailpit SMTP Testing Server
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/mailpit --smtp 127.0.0.1:1025 --listen 0.0.0.0:8025
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

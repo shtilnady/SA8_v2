@@ -1,0 +1,12 @@
+---
+- name: Converge gitlab_runner role
+  hosts: all
+  become: true
+  vars:
+    runner_name: "molecule-runner"
+    runner_description: "Molecule Test Runner"
+    runner_tags: "linux,molecule"
+    runner_concurrent: 3
+    gitlab_runner_register: false
+  roles:
+    - role: gitlab_runner

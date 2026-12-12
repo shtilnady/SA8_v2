@@ -1,0 +1,6 @@
+---
+runner_name: "runner-1"
+runner_description: "Build Runner (runner-1)"
+runner_tags: "linux,build"
+runner_concurrent: 2
+runner_executor: "shell"

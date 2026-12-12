@@ -1,0 +1,10 @@
+---
+profile: basic
+exclude_paths:
+  - inventory/group_vars/all/vault.yml
+skip_list:
+  - var-naming[no-role-prefix]
+  - risky-shell-pipe
+  - yaml[line-length]
+  - command-instead-of-module
+  - command-instead-of-shell
